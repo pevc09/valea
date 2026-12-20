@@ -21,7 +21,9 @@ const TRAZOS = {
   clientes: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.4 3.800-7 8-7s7.400 2.600 8 7"/>',
   caja: '<path d="M3 7h18v11H3z"/><circle cx="12" cy="12.500" r="2.600"/><path d="M6.500 10v0M17.500 15v0"/>',
   equipo: '<circle cx="6" cy="18" r="2.800"/><circle cx="18" cy="18" r="2.800"/><path d="M7.600 15.700 17 3M16.400 15.700 7 3"/>',
-  ajustes: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',
+  engranaje: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',
+  tienda: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-5h4v5"/>', tarifa: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.500" cy="8.500" r="1.200"/>',
+  entra: '<path d="M12 5v13M6.500 12.500 12 18l5.500-5.500"/>', sale: '<path d="M12 19V6M6.500 11.500 12 6l5.500 5.500"/>',
   mas: '<path d="M12 5v14M5 12h14"/>', izq: '<path d="m15 5-7 7 7 7"/>', der: '<path d="m9 5 7 7-7 7"/>',
   cerrar: '<path d="M6 6l12 12M18 6 6 18"/>', ok: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', circulo: '<circle cx="12" cy="12" r="8.500"/>',
   lupa: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/>', reloj: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
@@ -88,19 +90,23 @@ const nombrePersona = id => D.equipo.get(id)?.nombre ?? 'Sin asignar';
 const serviciosOrdenados = () => [...D.servicios.values()].sort((a, b) => a.orden - b.orden);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const sinTildes = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const inicial = n => `<span class="inicial" aria-hidden="true">${e(n.trim().split(/\s+/).slice(0, 2).map(p => [...p][0]).join('').toUpperCase())}</span>`;
+const signo = n => `<span class="signo">${ic(n)}</span>`;
 const listaServicios = c => c.servicios.map(s => s.nombre).join(', ');
 const porRecordar = fecha => citasDe(fecha).filter(c => c.estado === 'pendiente' && !c.recordada);
 const telDe = c => D.clientes.get(c.clienteId)?.tel || '';
 
 // ---------- Pestañas ----------
 
-const PESTANAS = { agenda: 'Agenda', clientes: 'Clientes', caja: 'Caja', equipo: 'Equipo', ajustes: 'Ajustes' };
+const PESTANAS = { agenda: 'Agenda', clientes: 'Clientes', caja: 'Caja', equipo: 'Equipo' };
 const PANTALLAS = { agenda: pantallaAgenda, clientes: pantallaClientes, caja: pantallaCaja, equipo: pantallaEquipo, ajustes: pantallaAjustes };
 
 function pintar() {
   const y = scrollY, x = $('.agenda')?.scrollLeft || 0;
-  $('#pestanas').innerHTML = Object.entries(PESTANAS).map(([k, t]) => `<button data-a="pestana" data-v="${k}" ${k === V.pestana ? 'aria-current="page"' : ''}>${ic(k)}${t}</button>`).join('');
-  vista.innerHTML = PANTALLAS[V.pestana]();
+  const botones = Object.entries(PESTANAS).map(([k, t]) => `<button data-a="pestana" data-v="${k}" ${k === V.pestana ? 'aria-current="page"' : ''}>${ic(k)}${t}</button>`);
+  botones.splice(2, 0, `<button class="agregar" data-a="nueva-cita" aria-label="Nueva cita"><span>${ic('mas')}</span></button>`);
+  $('#pestanas').innerHTML = botones.join('');
+  vista.innerHTML = barra() + PANTALLAS[V.pestana]();
   const ag = $('.agenda');
   if (ag) {
     ag.onscroll = () => { $('.nombres').scrollLeft = ag.scrollLeft; };
@@ -114,8 +120,9 @@ function pintar() {
   } else scrollTo(0, y);
 }
 
-function navegadorFecha(iso, accion, titulo) {
-  return `<div class="cabeza"><div><h1 class="mayus">${titulo || fechaLarga(iso)}</h1></div><div class="flechas">${iso !== hoy() ? `<button class="boton chico" data-a="${accion}" data-v="${hoy()}">Hoy</button>` : ''}</div></div>`;
+function barra() {
+  const f = V.fecha, faltan = V.pestana === 'agenda' && f >= hoy() ? porRecordar(f).length : 0;
+  return `<header class="barra"><img src="logo.svg" alt="VALÉA" width="400" height="132"><div>${faltan ? `<button class="redondo" data-a="recordatorios" aria-label="Recordar por WhatsApp a ${plural(faltan, 'cliente', 'clientes')}">${ic('chat')}<span class="cuenta">${faltan}</span></button>` : ''}<button class="redondo" data-a="pestana" data-v="ajustes" aria-label="Ajustes" ${V.pestana === 'ajustes' ? 'aria-current="page"' : ''}>${ic('engranaje')}</button></div></header>`;
 }
 
 // ---------- Agenda ----------
@@ -124,7 +131,7 @@ function primerosPasos() {
   const hayEquipo = activos().length > 0, hayPrecios = [...D.servicios.values()].some(s => s.precio != null);
   if (hayEquipo && hayPrecios) return '';
   const paso = (listo, a, t, d) => `<li><button class="item ${listo ? 'hecho' : ''}" data-a="${a}">${ic(listo ? 'ok' : 'circulo')}<span class="cuerpo"><span>${t}</span><small>${d}</small></span>${ic('der')}</button></li>`;
-  return `<section class="pasos"><p>Para empezar a agendar:</p><ul class="lista">
+  return `<section class="pasos"><h2>Para empezar</h2><ul class="lista">
     ${paso(hayEquipo, 'persona', 'Agrega a quienes atienden', 'Nombre y porcentaje de comisión')}
     ${paso(hayPrecios, 'servicios', 'Pon tus precios', 'Los servicios de tus carteles ya están cargados')}
   </ul></section>`;
@@ -137,7 +144,6 @@ function pantallaAgenda() {
     return `<button data-a="fecha" data-v="${d}" aria-pressed="${d === f}" class="${d === hoy() ? 'es-hoy' : ''} ${n ? 'con' : ''}" aria-label="${fechaLarga(d)}, ${plural(n, 'cita', 'citas')}">${deISO(d).toLocaleDateString('es-PE', { weekday: 'short' }).slice(0, 3)}<b>${deISO(d).getDate()}</b></button>`;
   }).join('');
   const visibles = citas.filter(c => c.estado !== 'cancelada'), canceladas = citas.filter(c => c.estado === 'cancelada');
-  const faltan = f >= hoy() ? porRecordar(f).length : 0;
   const columnas = activos();
   for (const c of visibles) if (!columnas.some(p => p.id === c.personaId)) columnas.push(D.equipo.get(c.personaId) || { id: c.personaId, nombre: 'Sin asignar' });
 
@@ -157,13 +163,22 @@ function pantallaAgenda() {
           return `<button class="cita ${c.estado} ${h < 44 ? 'baja' : ''}" data-a="cita" data-id="${e(c.id)}" style="top:${y(c.ini)}px;height:${h}px;left:calc(${100 * carril / de}% + 3px);width:calc(${100 / de}% - 6px)" aria-label="${hora(c.ini)}, ${e(c.clienteNombre)}, ${e(listaServicios(c))}, ${estado}"><b>${e(c.clienteNombre)}</b><span>${h < 64 ? '' : `${hora(c.ini)}</span><span>`}${e(listaServicios(c))}</span>${c.dur >= 150 ? `<b class="pie">${e(c.clienteNombre)}</b>` : ''}</button>`;
         }).join('')}</div></section>`).join('')}</div>`;
   }
-  return `<img class="logo" src="logo.svg" alt="VALÉA" width="400" height="132">
-    <div class="cabeza"><div><h1 class="mayus">${fechaLarga(f)}</h1></div><div class="flechas">${f !== hoy() ? `<button class="boton chico" data-a="fecha" data-v="${hoy()}">Hoy</button>` : ''}<button class="redondo" data-a="fecha" data-v="${sumarDias(f, -7)}" aria-label="Semana anterior">${ic('izq')}</button><button class="redondo" data-a="fecha" data-v="${sumarDias(f, 7)}" aria-label="Semana siguiente">${ic('der')}</button></div></div>
-    <div class="semana">${semana}</div>${primerosPasos()}
-    ${columnas.length ? `<div class="linea-info"><span class="suave">${visibles.length ? plural(visibles.length, 'cita', 'citas') : 'Sin citas. Toca una hora para agendar.'}</span>${faltan ? `<button class="boton chico" data-a="recordatorios">${ic('chat')}Recordar a ${faltan}</button>` : ''}</div>` : ''}
+  const cobradas = visibles.filter(c => c.estado === 'atendida').length;
+  const resumen = !columnas.length ? '' : visibles.length ? `${plural(visibles.length, 'cita', 'citas')}${cobradas ? `, ${plural(cobradas, 'cobrada', 'cobradas')}` : ''}` : 'Sin citas. Toca una hora para agendar.';
+  return `<div class="cabeza"><div><h1 class="mayus">${fechaLarga(f)}</h1>${resumen ? `<p class="suave">${resumen}</p>` : ''}</div><div class="flechas">${f !== hoy() ? `<button class="boton chico" data-a="fecha" data-v="${hoy()}">Hoy</button>` : ''}<button class="redondo" data-a="fecha" data-v="${sumarDias(f, -7)}" aria-label="Semana anterior">${ic('izq')}</button><button class="redondo" data-a="fecha" data-v="${sumarDias(f, 7)}" aria-label="Semana siguiente">${ic('der')}</button></div></div>
+    <div class="semana">${semana}</div>${primerosPasos()}${f === hoy() ? siguiente(visibles) : ''}
     ${cuerpo}
-    ${canceladas.length ? `<section class="bloque"><h2>Canceladas</h2><ul class="lista">${canceladas.map(x => filaCita(x)).join('')}</ul></section>` : ''}
-    ${activos().length ? `<button class="boton lleno flotante" data-a="nueva-cita">${ic('mas')}Nueva cita</button>` : ''}`;
+    ${canceladas.length ? `<section class="bloque"><h2>Canceladas</h2><ul class="lista">${canceladas.map(x => filaCita(x)).join('')}</ul></section>` : ''}`;
+}
+
+// La cita en curso o la próxima de hoy, siempre a la vista.
+function siguiente(citas) {
+  const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+  const c = citas.find(x => x.estado === 'pendiente' && x.ini + x.dur > m);
+  if (!c) return '';
+  const falta = c.ini - m;
+  const cuando = falta <= 0 ? 'Ahora' : `Sigue en ${falta < 60 ? `${falta} min` : `${Math.floor(falta / 60)} h${falta % 60 ? ` ${falta % 60} min` : ''}`}`;
+  return `<button class="panel siguiente" data-a="cita" data-id="${e(c.id)}"><span class="etiqueta">${cuando}</span><span class="quien"><span>${e(c.clienteNombre)}</span><span class="num">${hora(c.ini)}</span></span><span class="detalle">${e(listaServicios(c))}, con ${e(nombrePersona(c.personaId))}</span></button>`;
 }
 
 const ESTADOS = { pendiente: 'Pendiente', atendida: 'Cobrada', noasistio: 'No asistió', cancelada: 'Cancelada' };
@@ -173,18 +188,18 @@ function hojaCita(id) {
   const c = D.citas.get(id);
   if (!c) return cerrarHoja();
   const tel = telDe(c), wa = enlaceWA(tel, textoRecordatorio(c)), total = c.servicios.reduce((a, s) => a + (s.precio || 0), 0);
-  const dato = (i, h) => `<div class="dato">${ic(i)}<div>${h}</div></div>`;
+  const dato = (i, h) => `<div class="dato">${signo(i)}<div>${h}</div></div>`;
   const botones = {
     pendiente: `<button class="boton lleno" data-a="cobrar" data-id="${e(id)}">Cobrar</button>
       ${wa ? `<a class="boton" href="${e(wa)}" target="_blank" rel="noopener" data-a="recordada" data-id="${e(id)}">${ic('chat')}${c.recordada ? 'Recordar de nuevo' : 'Recordar por WhatsApp'}</a>` : `<p class="suave">Para enviar recordatorios, agrega el celular del cliente con Editar.</p>`}
       <div class="fila-botones"><button class="boton linea" data-a="editar-cita" data-id="${e(id)}">Editar</button><button class="boton linea" data-a="estado" data-v="noasistio" data-id="${e(id)}">No asistió</button><button class="boton linea mal" data-a="estado" data-v="cancelada" data-id="${e(id)}">Cancelar cita</button></div>`,
     atendida: `<button class="boton linea mal" data-a="anular-cobro" data-id="${e(id)}">Anular cobro</button>`,
   }[c.estado] || `<button class="boton" data-a="estado" data-v="pendiente" data-id="${e(id)}">Volver a pendiente</button>`;
-  abrirHoja(c.clienteNombre, `<div class="hoja-cuerpo">
+  abrirHoja(c.clienteNombre, `<div class="hoja-cuerpo"><div class="datos">
     ${dato('reloj', `<span class="mayus">${fechaLarga(c.fecha)}</span><span class="suave">${hora(c.ini)} a ${hora(c.ini + c.dur)}</span>`)}
     ${dato('equipo', e(nombrePersona(c.personaId)))}
     ${tel ? dato('clientes', `<a class="oro" href="tel:${e(tel.replace(/[^\d+]/g, ''))}">${e(tel)}</a>`) : ''}
-    ${c.notas ? dato('nota', `<span class="pre">${e(c.notas)}</span>`) : ''}
+    ${c.notas ? dato('nota', `<span class="pre">${e(c.notas)}</span>`) : ''}</div>
     <table class="cuentas">${c.servicios.map(s => `<tr><th scope="row">${e(s.nombre)}</th><td class="num">${s.precio == null ? '<span class="suave">Sin precio</span>' : soles(s.precio)}</td></tr>`).join('')}
     ${c.estado === 'atendida' ? `${c.cobro.descuento ? `<tr><th scope="row">Descuento</th><td class="num">${soles(-c.cobro.descuento)}</td></tr>` : ''}<tr class="suma"><th scope="row">Cobrado, ${e(c.cobro.metodo)}</th><td class="num">${soles(c.cobro.total)}</td></tr>${c.cobro.propina ? `<tr><th scope="row">Propina</th><td class="num">${soles(c.cobro.propina)}</td></tr>` : ''}<tr><th scope="row">Comisión de ${e(nombrePersona(c.personaId))} (${c.cobro.comisionPct}%)</th><td class="num">${soles(c.cobro.comision)}</td></tr>` : `<tr class="suma"><th scope="row">Total</th><td class="num">${soles(total)}</td></tr>`}</table>
     ${c.estado === 'noasistio' || c.estado === 'cancelada' ? `<p class="mal">${ESTADOS[c.estado]}</p>` : ''}
@@ -212,20 +227,20 @@ function hojaFormCita(c) {
   abrirHoja(nueva ? 'Nueva cita' : 'Editar cita', formulario('cita', `
     <div class="campo"><label class="campo"><span>Cliente</span><input name="cliente" maxlength="80" placeholder="Nombre" value="${e(cli?.nombre || c.clienteNombre || '')}"></label><div class="sugerencias" hidden></div></div>
     ${campo('Celular (para el recordatorio)', `<input name="tel" type="tel" inputmode="tel" maxlength="20" placeholder="999 999 999" value="${e(cli?.tel || '')}">`)}
-    <fieldset><legend>Atiende</legend><div class="opciones">${personas.map(p => `<label><input type="radio" name="persona" value="${e(p.id)}" ${p.id === c.personaId || personas.length === 1 ? 'checked' : ''}><span>${e(p.nombre)}</span></label>`).join('')}</div></fieldset>
-    <div class="par">${campo('Día', `<input name="fecha" type="date" value="${c.fecha}">`)}${campo('Hora', `<input name="hora" type="time" step="300" value="${aHHMM(c.ini)}">`)}</div>
-    <div class="par">${campo('Duración en minutos', `<input name="dur" inputmode="numeric" maxlength="3" value="${c.dur || ''}" placeholder="30">`)}</div>
     <fieldset><legend>Servicios</legend><div class="segmentos">${Object.entries(SECCIONES).map(([k, t]) => `<button type="button" data-a="seccion" data-v="${k}" aria-pressed="${k === seccion}">${t}</button>`).join('')}</div>
     ${Object.keys(SECCIONES).map(k => `<div data-seccion="${k}" ${k === seccion ? '' : 'hidden'}>${listaElegible(k, elegidos)}</div>`).join('')}</fieldset>
+    <fieldset><legend>Atiende</legend><div class="opciones">${personas.map(p => `<label><input type="radio" name="persona" value="${e(p.id)}" ${p.id === c.personaId || personas.length === 1 ? 'checked' : ''}><span>${e(p.nombre)}</span></label>`).join('')}</div></fieldset>
+    ${campo('Día', `<input name="fecha" type="date" value="${c.fecha}">`)}
+    <div class="par">${campo('Hora', `<input name="hora" type="time" step="300" value="${aHHMM(c.ini)}">`)}${campo('Duración (min)', `<input name="dur" inputmode="numeric" maxlength="3" value="${c.dur || ''}" placeholder="30">`)}</div>
     ${campo('Notas', `<textarea name="notas" maxlength="500" placeholder="Por ejemplo: degradado alto, trae foto">${e(c.notas || '')}</textarea>`)}`,
     nueva ? 'Agendar cita' : 'Guardar cambios'));
   revisarCita();
 }
 
 function listaElegible(seccion, elegidos) {
-  let grupo = '';
-  const lista = serviciosOrdenados().filter(s => s.seccion === seccion && (s.activo || elegidos.has(s.id)));
-  return lista.map(s => `${s.grupo !== grupo ? `<h3 class="grupo">${e(grupo = s.grupo)}</h3>` : ''}<label class="servicio"><input type="checkbox" name="servicio" value="${e(s.id)}" ${elegidos.has(s.id) ? 'checked' : ''}><div>${icServicio(s)}<span class="nombre">${e(s.nombre)}</span><span class="suave num">${s.precio == null ? `${s.min} min` : soles(s.precio)}</span><span class="marca-ok">${ic('ok')}</span></div></label>`).join('') || '<p class="vacio">No hay servicios activos aquí. Agrégalos en Ajustes.</p>';
+  const grupos = new Map();
+  for (const s of serviciosOrdenados()) if (s.seccion === seccion && (s.activo || elegidos.has(s.id))) grupos.set(s.grupo, [...(grupos.get(s.grupo) || []), s]);
+  return [...grupos].map(([g, lista]) => `<h3 class="grupo">${e(g)}</h3><div class="rejilla">${lista.map(s => `<label class="servicio"><input type="checkbox" name="servicio" value="${e(s.id)}" ${elegidos.has(s.id) ? 'checked' : ''}><div>${icServicio(s)}<span class="nombre">${e(s.nombre)}<small class="num">${s.precio == null ? `${s.min} min` : soles(s.precio)}</small></span><span class="marca-ok">${ic('ok')}</span></div></label>`).join('')}</div>`).join('') || '<p class="vacio">No hay servicios activos aquí. Agrégalos en Ajustes.</p>';
 }
 
 // Los servicios que ya estaban en la cita conservan el precio con que se agendó.
@@ -358,7 +373,7 @@ function listaClientes() {
   const ultima = new Map();
   for (const c of D.citas.values()) if (c.estado === 'atendida' && (ultima.get(c.clienteId) || '') < c.fecha) ultima.set(c.clienteId, c.fecha);
   const lista = [...D.clientes.values()].filter(c => !q || sinTildes(c.nombre).includes(q) || (num && c.tel.replace(/\D/g, '').includes(num))).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  return lista.length ? `<ul class="lista">${lista.map(c => `<li><button class="item" data-a="cliente" data-id="${e(c.id)}"><span class="cuerpo"><span>${e(c.nombre)}</span><small>${ultima.has(c.id) ? `Última visita: ${fechaCorta(ultima.get(c.id))}` : 'Sin visitas todavía'}</small></span>${ic('der')}</button></li>`).join('')}</ul>` : `<p class="vacio">Nadie coincide con “${e(V.buscar)}”.</p>`;
+  return lista.length ? `<ul class="lista">${lista.map(c => `<li><button class="item" data-a="cliente" data-id="${e(c.id)}">${inicial(c.nombre)}<span class="cuerpo"><span>${e(c.nombre)}</span><small>${ultima.has(c.id) ? `Última visita: ${fechaCorta(ultima.get(c.id))}` : 'Sin visitas todavía'}</small></span></button>${enlaceWA(c.tel) ? `<a class="redondo" href="${e(enlaceWA(c.tel))}" target="_blank" rel="noopener" aria-label="WhatsApp a ${e(c.nombre)}">${ic('chat')}</a>` : ''}</li>`).join('')}</ul>` : `<p class="vacio">Nadie coincide con “${e(V.buscar)}”.</p>`;
 }
 
 function hojaCliente(id) {
@@ -397,16 +412,16 @@ async function guardarCliente(datos) {
 
 function pantallaCaja() {
   const f = V.cajaFecha, r = resumenCaja(f), lista = [
-    ...cobros(f).map(c => ({ t: c.cobro.hora, h: `<button class="item" data-a="cita" data-id="${e(c.id)}"><span class="cuerpo"><span>${e(c.clienteNombre)}</span><small>${e(listaServicios(c))}. ${e(c.cobro.metodo)}</small></span><span class="num">${soles(c.cobro.total + c.cobro.propina)}</span></button>` })),
-    ...movimientos(f).map(m => ({ t: m.hora, h: `<button class="item" data-a="movimiento" data-id="${e(m.id)}"><span class="cuerpo"><span>${e(m.concepto)}</span><small>${{ gasto: 'Gasto', ingreso: 'Otro ingreso', pago: 'Pago al equipo' }[m.tipo]}. ${e(m.metodo)}</small></span><span class="num ${m.tipo === 'ingreso' ? '' : 'mal'}">${soles(m.tipo === 'ingreso' ? m.monto : -m.monto)}</span></button>` })),
+    ...cobros(f).map(c => ({ t: c.cobro.hora, h: `<button class="item" data-a="cita" data-id="${e(c.id)}">${signo('equipo')}<span class="cuerpo"><span>${e(c.clienteNombre)}</span><small>${e(listaServicios(c))}. ${e(c.cobro.metodo)}</small></span><span class="num">${soles(c.cobro.total + c.cobro.propina)}</span></button>` })),
+    ...movimientos(f).map(m => ({ t: m.hora, h: `<button class="item" data-a="movimiento" data-id="${e(m.id)}">${signo(m.tipo === 'ingreso' ? 'entra' : 'sale')}<span class="cuerpo"><span>${e(m.concepto)}</span><small>${{ gasto: 'Gasto', ingreso: 'Otro ingreso', pago: 'Pago al equipo' }[m.tipo]}. ${e(m.metodo)}</small></span><span class="num ${m.tipo === 'ingreso' ? '' : 'mal'}">${soles(m.tipo === 'ingreso' ? m.monto : -m.monto)}</span></button>` })),
   ].sort((a, b) => b.t.localeCompare(a.t));
   const fila = (t, v) => `<tr><th scope="row">${t}</th><td class="num">${soles(v)}</td></tr>`;
-  const usados = METODOS.filter(m => r.porMetodo[m]);
-  return `<div class="cabeza"><div><h1>Caja</h1><span class="suave mayus">${f === hoy() ? 'Hoy, ' : ''}${fechaLarga(f)}</span></div><div class="flechas">${f !== hoy() ? `<button class="boton chico" data-a="caja-fecha" data-v="${hoy()}">Hoy</button>` : ''}<button class="redondo" data-a="caja-fecha" data-v="${sumarDias(f, -1)}" aria-label="Día anterior">${ic('izq')}</button><button class="redondo" data-a="caja-fecha" data-v="${sumarDias(f, 1)}" aria-label="Día siguiente" ${f >= hoy() ? 'disabled style="opacity:.3"' : ''}>${ic('der')}</button></div></div>
-    <div class="total"><strong class="num">${soles(r.ventas + r.otros)}</strong><span class="suave">vendido${r.propinas ? `, más ${soles(r.propinas)} de propinas` : ''}</span></div>
-    <div class="fila-botones"><button class="boton" data-a="nuevo-movimiento" data-v="gasto">Anotar gasto</button><button class="boton" data-a="nuevo-movimiento" data-v="ingreso">Otro ingreso</button></div>
-    ${usados.length ? `<section class="bloque"><h2>Cómo pagaron</h2><table class="cuentas">${usados.map(m => fila(m, r.porMetodo[m])).join('')}</table></section>` : ''}
-    <section class="bloque"><div class="entre"><h2>Efectivo en caja</h2><button class="boton chico linea" data-a="caja-inicial">Cambiar inicio</button></div><table class="cuentas">${fila('Al abrir', r.inicial)}${fila('Entró en efectivo', r.porMetodo.Efectivo || 0)}${fila('Salió en efectivo', -r.salidasEfectivo)}<tr class="suma"><th scope="row">Debe haber</th><td class="num ${r.enCaja < 0 ? 'mal' : 'oro'}">${soles(r.enCaja)}</td></tr></table></section>
+  const usados = METODOS.filter(m => r.porMetodo[m]), entro = usados.reduce((a, m) => a + r.porMetodo[m], 0);
+  return `<div class="cabeza"><div><h1>Caja</h1><p class="suave mayus">${f === hoy() ? 'Hoy, ' : ''}${fechaLarga(f)}</p></div><div class="flechas">${f !== hoy() ? `<button class="boton chico" data-a="caja-fecha" data-v="${hoy()}">Hoy</button>` : ''}<button class="redondo" data-a="caja-fecha" data-v="${sumarDias(f, -1)}" aria-label="Día anterior">${ic('izq')}</button><button class="redondo" data-a="caja-fecha" data-v="${sumarDias(f, 1)}" aria-label="Día siguiente" ${f >= hoy() ? 'disabled' : ''}>${ic('der')}</button></div></div>
+    <section class="panel"><span class="etiqueta">Vendido</span><strong class="grande num">${soles(r.ventas + r.otros)}</strong><div class="trio detalle"><span>Propinas<b class="num">${soles(r.propinas)}</b></span><span>Gastos<b class="num">${soles(r.gastos)}</b></span><span>Pagos al equipo<b class="num">${soles(r.pagos)}</b></span></div></section>
+    <div class="fila-botones"><button class="boton" data-a="nuevo-movimiento" data-v="gasto">${ic('sale')}Anotar gasto</button><button class="boton" data-a="nuevo-movimiento" data-v="ingreso">${ic('entra')}Otro ingreso</button></div>
+    ${usados.length ? `<section class="bloque"><h2>Cómo pagaron</h2><div class="pagos">${usados.map(m => `<div><div class="entre"><span>${m}</span><b class="num">${soles(r.porMetodo[m])}</b></div><div class="barra-pago"><i style="width:${100 * r.porMetodo[m] / entro}%"></i></div></div>`).join('')}</div></section>` : ''}
+    <section class="bloque"><div class="entre"><h2>Efectivo en caja</h2><button class="boton chico linea" data-a="caja-inicial">Cambiar inicio</button></div><table class="cuentas">${fila('Al abrir', r.inicial)}${fila('Entró en efectivo', r.porMetodo.Efectivo || 0)}${fila('Salió en efectivo', -r.salidasEfectivo)}<tr class="suma"><th scope="row">Debe haber</th><td class="num ${r.enCaja < 0 ? 'mal' : ''}">${soles(r.enCaja)}</td></tr></table></section>
     <section class="bloque"><h2>Movimientos</h2>${lista.length ? `<ul class="lista">${lista.map(x => `<li>${x.h}</li>`).join('')}</ul>` : '<p class="vacio">Nada todavía. Los cobros de las citas aparecen aquí.</p>'}</section>`;
 }
 
@@ -447,13 +462,15 @@ function rango() {
 function pantallaEquipo() {
   const [a, b] = rango();
   const gente = [...activos(), ...[...D.equipo.values()].filter(p => !p.activo && porPagar(p.id))];
+  const deuda = gente.reduce((t, p) => t + Math.max(0, porPagar(p.id)), 0);
   return `<div class="cabeza"><h1>Equipo</h1><button class="boton chico" data-a="persona">${ic('mas')}Agregar</button></div>
-    ${gente.length ? `<div class="segmentos">${Object.entries(PERIODOS).map(([k, t]) => `<button data-a="periodo" data-v="${k}" aria-pressed="${k === V.periodo}">${t}</button>`).join('')}</div>
+    ${gente.length ? `<section class="panel"><span class="etiqueta">Por pagar al equipo</span><strong class="grande num">${soles(deuda)}</strong></section>
+    <div class="segmentos">${Object.entries(PERIODOS).map(([k, t]) => `<button data-a="periodo" data-v="${k}" aria-pressed="${k === V.periodo}">${t}</button>`).join('')}</div>
     ${gente.map(p => {
-      const r = resumenPersona(p.id, a, b), debe = porPagar(p.id), fila = (t, v) => `<tr><th scope="row">${t}</th><td class="num">${v}</td></tr>`;
-      return `<section class="persona"><div class="entre"><h2>${e(p.nombre)}${p.activo ? '' : ' <span class="suave">(ya no trabaja)</span>'}</h2><span class="suave" style="margin-right:auto">gana ${p.comision}%</span><button class="boton chico linea" data-a="persona" data-id="${e(p.id)}">Editar</button></div>
-        <table class="cuentas">${fila('Clientes atendidos', r.atendidos)}${fila('Vendió', soles(r.ventas))}${fila('Comisión', soles(r.comision))}${fila('Propinas', soles(r.propinas))}</table>
-        <div class="entre"><span>${debe > 0 ? `Por pagarle: <strong class="oro num">${soles(debe)}</strong>` : debe < 0 ? `Adelantado: <strong class="num">${soles(-debe)}</strong>` : '<span class="suave">Está al día</span>'}</span><button class="boton chico" data-a="pagar" data-id="${e(p.id)}">${debe > 0 ? 'Pagar' : 'Dar adelanto'}</button></div></section>`;
+      const r = resumenPersona(p.id, a, b), debe = porPagar(p.id), cifra = (t, v) => `<div><dt>${t}</dt><dd class="num">${v}</dd></div>`;
+      return `<section class="persona"><div class="entre">${inicial(p.nombre)}<div class="cuerpo"><h2>${e(p.nombre)}</h2><span class="suave">${p.activo ? `Gana ${p.comision}%` : 'Ya no trabaja aquí'}</span></div><button class="boton chico linea" data-a="persona" data-id="${e(p.id)}">Editar</button></div>
+        <dl class="cifras">${cifra('Atendió', plural(r.atendidos, 'cliente', 'clientes'))}${cifra('Vendió', soles(r.ventas))}${cifra('Comisión', soles(r.comision))}${cifra('Propinas', soles(r.propinas))}</dl>
+        <div class="entre"><span>${debe > 0 ? `Por pagarle <strong class="num">${soles(debe)}</strong>` : debe < 0 ? `Adelantado <strong class="num">${soles(-debe)}</strong>` : '<span class="suave">Está al día</span>'}</span><button class="boton chico ${debe > 0 ? 'lleno' : ''}" data-a="pagar" data-id="${e(p.id)}">${debe > 0 ? 'Pagar' : 'Dar adelanto'}</button></div></section>`;
     }).join('')}` : '<p class="vacio">Agrega a quienes atienden para llevar su agenda y calcular sus comisiones.</p>'}`;
 }
 
@@ -493,12 +510,12 @@ const instalada = () => matchMedia('(display-mode: standalone)').matches || navi
 function pantallaAjustes() {
   const a = ajustes(), sinPrecio = [...D.servicios.values()].filter(s => s.activo && s.precio == null).length;
   const dias = a.ultimoRespaldo ? Math.round((deISO(hoy()) - deISO(a.ultimoRespaldo)) / 864e5) : null;
-  const fila = (acc, t, d, clase = 'suave') => `<li><button class="item" data-a="${acc}"><span class="cuerpo"><span>${t}</span><small class="${clase}">${d}</small></span>${ic('der')}</button></li>`;
+  const fila = (acc, i, t, d) => `<li><button class="item" data-a="${acc}">${signo(i)}<span class="cuerpo"><span>${t}</span><small>${d}</small></span>${ic('der')}</button></li>`;
   const urge = D.citas.size > 0 && (dias === null || dias > 7);
   return `<div class="cabeza"><h1>Ajustes</h1></div><ul class="lista">
-    ${fila('servicios', 'Servicios y precios', sinPrecio ? `${plural(sinPrecio, 'servicio', 'servicios')} sin precio` : 'Todos tienen precio')}
-    ${fila('negocio', 'Negocio y horario', `${hora(a.abre)} a ${hora(a.cierra)}`)}
-    ${fila('plantilla', 'Mensaje de recordatorio', 'El texto que se envía por WhatsApp')}</ul>
+    ${fila('servicios', 'tarifa', 'Servicios y precios', sinPrecio ? `${plural(sinPrecio, 'servicio', 'servicios')} sin precio` : 'Todos tienen precio')}
+    ${fila('negocio', 'tienda', 'Negocio y horario', `${hora(a.abre)} a ${hora(a.cierra)}`)}
+    ${fila('plantilla', 'chat', 'Mensaje de recordatorio', 'El texto que se envía por WhatsApp')}</ul>
     <section class="bloque"><h2>Copia de seguridad</h2><p class="suave" style="margin-bottom:14px">Todo se guarda solo en este celular. Si se pierde o se malogra, recuperas los datos con una copia. <span class="${urge ? 'mal' : ''}">${dias === null ? 'Todavía no hiciste ninguna.' : dias === 0 ? 'La última es de hoy.' : `La última es de hace ${plural(dias, 'día', 'días')}.`}</span></p>
     <div class="fila-botones"><button class="boton lleno" data-a="respaldar">Guardar copia</button><button class="boton linea" data-a="restaurar">Recuperar copia</button></div></section>
     ${instalada() ? '' : `<section class="bloque"><h2>Instalar en el celular</h2><p class="suave" style="margin-bottom:14px">${/iPhone|iPad/.test(navigator.userAgent) ? 'En Safari, toca Compartir y luego “Agregar a inicio”. Hazlo antes de cargar datos: la app instalada empieza vacía.' : 'En Chrome, abre el menú de tres puntos y toca “Instalar app” o “Agregar a pantalla de inicio”.'}</p>${instalador ? '<button class="boton" data-a="instalar">Instalar VALÉA</button>' : ''}</section>`}`;
@@ -509,7 +526,7 @@ function hojaServicios() {
   const y = hoja.open && $('[data-lista-servicios]', hoja) ? hoja.scrollTop : 0;
   abrirHoja('Servicios y precios', `<div class="hoja-cuerpo" data-lista-servicios><button class="boton" data-a="servicio">${ic('mas')}Agregar servicio</button><div>${serviciosOrdenados().map(s => {
     const k = `${SECCIONES[s.seccion]}: ${s.grupo}`;
-    return `${k !== grupo ? `<h3 class="grupo">${e(grupo = k)}</h3>` : ''}<button class="item" style="border-bottom:1px solid var(--linea)" data-a="servicio" data-id="${e(s.id)}">${icServicio(s)}<span class="cuerpo"><span>${e(s.nombre)}</span><small>${s.min} min${s.activo ? '' : ', oculto'}</small></span><span class="num ${s.precio == null ? 'suave' : ''}">${s.precio == null ? 'Poner precio' : soles(s.precio)}</span></button>`;
+    return `${k !== grupo ? `<h3 class="grupo">${e(grupo = k)}</h3>` : ''}<button class="item" data-a="servicio" data-id="${e(s.id)}">${icServicio(s)}<span class="cuerpo"><span>${e(s.nombre)}</span><small>${s.min} min${s.activo ? '' : ', oculto'}</small></span><span class="num ${s.precio == null ? 'suave' : ''}">${s.precio == null ? 'Poner precio' : soles(s.precio)}</span></button>`;
   }).join('')}</div></div>`);
   hoja.scrollTop = y || borrador?.scroll || 0;
 }
@@ -599,7 +616,11 @@ const ACCIONES = {
     const m = Number(b.dataset.desde) * 60 + Math.floor((ev.clientY - b.getBoundingClientRect().top) / PX * 4) * 15;
     hojaFormCita({ fecha: V.fecha, ini: Math.max(0, Math.min(m, 1425)), personaId: b.dataset.persona });
   },
-  'nueva-cita': () => hojaFormCita({ fecha: V.fecha, ini: proximoHueco() }),
+  'nueva-cita': () => {
+    if (!activos().length) { hojaPersona(); avisar('Primero agrega a quien atiende.'); return; }
+    if (V.pestana !== 'agenda' && V.fecha < hoy()) V.fecha = hoy();
+    hojaFormCita({ fecha: V.fecha, ini: proximoHueco() });
+  },
   'cita-cliente': b => { if (V.fecha < hoy()) V.fecha = hoy(); hojaFormCita({ fecha: V.fecha, ini: proximoHueco(), clienteId: b.dataset.id }); },
   cita: b => hojaCita(b.dataset.id),
   'editar-cita': b => hojaFormCita(D.citas.get(b.dataset.id)),
@@ -751,4 +772,14 @@ try {
   console.error(x);
   vista.innerHTML = '<p class="vacio">No se pudieron abrir los datos en este celular. Cierra otras pestañas de VALÉA, sal del modo privado y vuelve a abrir la app.</p>';
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(x => console.warn('Sin modo sin conexión:', x));
+// Al volver a la app busca si hay versión nueva; la aplica cuando no hay nada a medio escribir.
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
+  let nueva = false;
+  const actualizar = () => { if (nueva && !hoja.open && !pregunta.open) location.reload(); };
+  if (sw.controller) sw.addEventListener('controllerchange', () => { nueva = true; actualizar(); });
+  hoja.addEventListener('close', () => setTimeout(actualizar, 3000));
+  sw.register('sw.js').then(r => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }).catch(x => console.warn('Sin modo sin conexión:', x));
+}
